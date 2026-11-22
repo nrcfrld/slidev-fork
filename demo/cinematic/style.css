@@ -1,0 +1,29 @@
+.slidev-layout {
+  background: radial-gradient(120% 90% at 20% 0%, #1e1b4b 0%, #0b0a1a 60%);
+  color: #f4efe6;
+}
+
+.slidev-layout h1 {
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.eyebrow {
+  color: #f2b356;
+  font-size: 1.1rem;
+  letter-spacing: 0.02em;
+}
+
+.card {
+  border: 1px solid rgb(244 239 230 / 0.15);
+  border-radius: 14px;
+  background: rgb(255 255 255 / 0.04);
+  padding: 18px 20px;
+}
+
+.card b {
+  display: block;
+  font-size: 2.4rem;
+  line-height: 1.1;
+  color: #f2b356;
+}

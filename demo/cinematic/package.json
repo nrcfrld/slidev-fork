@@ -1,0 +1,15 @@
+{
+  "name": "slidev-demo-cinematic",
+  "private": true,
+  "scripts": {
+    "dev": "slidev ./slides.md --open=false",
+    "build": "slidev build",
+    "export": "slidev export",
+    "video": "slidev export --format mp4 --step-duration 2500 --output cinematic"
+  },
+  "devDependencies": {
+    "@slidev/cli": "workspace:*",
+    "@slidev/theme-default": "catalog:themes",
+    "vue": "catalog:frontend"
+  }
+}
