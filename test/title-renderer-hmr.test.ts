@@ -130,6 +130,8 @@ describe('title-renderer HMR (#2784)', () => {
 
     await writeFile(entry, ENTRY_MD.replace('Body text', 'Body text changed'))
     await waitFor(() => capture.slideUpdates > 0 || capture.fullReloads.length > 0)
+    // The slide update is sent before the modules are invalidated: let the update finish
+    await new Promise(r => setTimeout(r, 500))
 
     expect(capture.slideUpdates, 'Slidev should still emit slidev:update-slide').toBeGreaterThan(0)
     expect(titleRendererInvalidated(capture), 'body-only edits must not invalidate title-renderer.md').toBe(false)
@@ -157,7 +159,8 @@ describe('title-renderer HMR (#2784)', () => {
 
     // Second slide title comes from its heading (no per-slide frontmatter title).
     await writeFile(entry, ENTRY_MD.replace('# Second', '# Second Renamed'))
-    await waitFor(() => capture.slideUpdates > 0 || titleRendererInvalidated(capture))
+    // Both happen in one update, but the slide update is sent before the modules are invalidated
+    await waitFor(() => capture.slideUpdates > 0 && titleRendererInvalidated(capture))
 
     expect(capture.slideUpdates).toBeGreaterThan(0)
     expect(titleRendererInvalidated(capture)).toBe(true)
