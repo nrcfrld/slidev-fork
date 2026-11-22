@@ -42,6 +42,8 @@ export function createClicksContextBase(
   let maxMap: ClicksContext['maxMap'] = new Map()
   // Running sum of relativeSizeMap, read by every relative `at` while registering
   let relativeSizeSum = 0
+  // Counts the slide instances that set up this context
+  let mountCount = 0
   // Cached, since every click element's computeds read `current`, which clamps to it
   const total = computed(() => clicksTotalOverrides
     ?? (isMounted.value
@@ -70,6 +72,7 @@ export function createClicksContextBase(
       return isMounted.value
     },
     setup() {
+      const mount = ++mountCount
       onMounted(() => {
         // Convert maxMap to reactive before `total` can read it again
         maxMap = shallowReactive(maxMap)
@@ -79,6 +82,10 @@ export function createClicksContextBase(
           context.current = current.value
       })
       onUnmounted(() => {
+        // When the slide is remounted (such as when switching to view transitions), the old
+        // instance unmounts after the new one has set up: keep what the new one registered
+        if (mount !== mountCount)
+          return
         isMounted.value = false
         relativeSizeMap = new Map()
         relativeSizeSum = 0

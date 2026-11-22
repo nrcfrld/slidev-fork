@@ -3,7 +3,7 @@ import type { CameraKeyframe, ClicksContext } from '@slidev/types'
 import type { CSSProperties } from 'vue'
 import type { CameraView } from '../logic/camera'
 import { useResizeObserver } from '@vueuse/core'
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useNav } from '../composables/useNav'
 import { fitBox, getActiveKeyframe, getCameraTransform, normalizeKeyframes, resolvePosition } from '../logic/camera'
 import { toMilliseconds, TRANSITION_EASINGS } from '../logic/transitionOptions'
@@ -13,7 +13,6 @@ const props = defineProps<{
   clicksContext: ClicksContext
 }>()
 
-const CLICKS_ID = 'slidev-camera'
 const DEFAULT_DURATION = 800
 
 const { isPrintMode } = useNav()
@@ -22,12 +21,14 @@ const keyframes = computed(() => normalizeKeyframes(props.keyframes))
 const active = computed(() => getActiveKeyframe(keyframes.value, props.clicksContext.current))
 const view = shallowRef<CameraView>()
 
-// Keyframes are click steps of their own, even on slides without other clicks
-props.clicksContext.register(CLICKS_ID, {
+// Keyframes are click steps of their own, even on slides without other clicks.
+// Each instance has its own id: a remounted slide's old camera unregisters after the new one registered.
+const clicksId = `slidev-camera-${getCurrentInstance()!.uid}`
+props.clicksContext.register(clicksId, {
   delta: 0,
   max: Math.max(0, ...keyframes.value.map(k => k.at)),
 })
-onUnmounted(() => props.clicksContext.unregister(CLICKS_ID))
+onUnmounted(() => props.clicksContext.unregister(clicksId))
 
 function measure() {
   const root = el.value
