@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { WorkspaceDeck } from '.'
 import { spawn } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
+import fs from 'node:fs/promises'
 import http from 'node:http'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
@@ -12,10 +13,9 @@ import { checkPort } from 'get-port-please'
 import openBrowser from 'open'
 import { dirname, join } from 'pathe'
 import sirv from 'sirv'
-import { resolveWorkspace } from '.'
+import { createDeck, resolveWorkspace } from '.'
+import { COVERS_CACHE_DIR, createCoverCapturer, isCoverStale } from './covers'
 import { renderWorkspacePage } from './page'
-
-export const COVERS_CACHE_DIR = '.slidev/covers'
 
 export interface WorkspaceServerOptions {
   root: string
@@ -34,7 +34,7 @@ interface RunningDeck {
 }
 
 const READY_TIMEOUT = 90_000
-const RE_API = /^\/__workspace\/api\/(status|start|stop)(?:\/([^/?]+))?/
+const RE_API = /^\/__workspace\/api\/(status|start|stop|create)(?:\/([^/?]+))?/
 const RE_OPEN = /^\/__workspace\/open\/([^/?]+)/
 
 export async function startWorkspaceServer(options: WorkspaceServerOptions) {
@@ -44,6 +44,50 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
   const serveCovers = sirv(coversDir, { dev: true })
   const running = new Map<string, RunningDeck>()
   const reservedPorts = new Set<number>([port])
+  const covers = createCoverCapturer(root)
+  const capturing = new Map<string, Promise<void>>()
+  let coversAvailable = true
+
+  /**
+   * Screenshot a running deck's first slide, unless its cover is newer than its slides
+   */
+  function refreshCover(deck: WorkspaceDeck, url: string) {
+    if (!coversAvailable)
+      return Promise.resolve()
+    const pending = capturing.get(deck.name)
+    if (pending)
+      return pending
+    const dest = join(coversDir, `${deck.name}.png`)
+    const task = isCoverStale(dest, deck.entry)
+      .then(async (stale) => {
+        if (!stale)
+          return
+        await covers.capture(url, dest)
+        console.log(`${dim('  ●')} ${bold(deck.name)} ${dim('cover updated')}`)
+      })
+      .catch((error) => {
+        if (String(error?.message).includes('playwright-chromium')) {
+          coversAvailable = false
+          console.log(yellow('  Install playwright-chromium to show deck covers in the grid.'))
+        }
+        else {
+          console.error(dim(`  [${deck.name}] could not capture a cover: ${String(error?.message || error).split('\n')[0]}`))
+        }
+      })
+      .finally(() => capturing.delete(deck.name))
+    capturing.set(deck.name, task)
+    return task
+  }
+
+  async function coverVersions() {
+    const versions: Record<string, number> = {}
+    const files = await fs.readdir(coversDir).catch(() => [] as string[])
+    for (const file of files) {
+      if (file.endsWith('.png'))
+        versions[file.slice(0, -4)] = Math.round(statSync(join(coversDir, file)).mtimeMs)
+    }
+    return versions
+  }
 
   async function findDeck(name: string) {
     const workspace = await resolveWorkspace(root, { dir: options.dir })
@@ -97,6 +141,7 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
     const ready = waitForServer(url, child).then(
       () => {
         console.log(`${green('  ●')} ${bold(deck.name)} ${dim('running at')} ${cyan(url)}`)
+        refreshCover(deck, url)
         return url
       },
       (error) => {
@@ -116,10 +161,14 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
     return ready
   }
 
-  function stopDeck(name: string) {
+  async function stopDeck(name: string) {
     const deck = running.get(name)
     if (!deck)
       return false
+    // Capture the latest version of the deck before its server goes away
+    const info = await findDeck(name)
+    if (info)
+      await refreshCover(info, deck.url)
     deck.stopping = true
     deck.process.kill()
     running.delete(name)
@@ -167,15 +216,28 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
           running: [
             ...running.keys(),
           ],
+          covers: await coverVersions(),
         })
       }
       // Starting processes is privileged: only accept it from this page
       if (req.method !== 'POST' || !isSameOrigin(req))
         return json(res, 403, { error: 'Forbidden' })
+      if (action === 'create') {
+        const body = await readJson(req) as { name?: string, title?: string }
+        const workspace = await resolveWorkspace(root, { dir: options.dir })
+        try {
+          const deck = await createDeck(workspace, String(body.name ?? '').trim(), { title: body.title })
+          console.log(`${green('  ●')} ${bold(deck.name)} ${dim('created in')} ${dirname(deck.entry)}`)
+          return json(res, 200, { name: deck.name })
+        }
+        catch (error) {
+          return json(res, 400, { error: (error as Error).message })
+        }
+      }
       const name = decodeURIComponent(rawName || '')
       if (action === 'stop') {
         return json(res, 200, {
-          stopped: stopDeck(name),
+          stopped: await stopDeck(name),
         })
       }
       const deck = await findDeck(name)
@@ -213,6 +275,7 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
       ...running.keys(),
     ])
       running.get(name)?.process.kill()
+    covers.close()
     server.close()
   }
   process.on('exit', shutdown)
@@ -263,6 +326,31 @@ async function waitForServer(url: string, child: ChildProcess) {
     await new Promise(r => setTimeout(r, 200))
   }
   throw new Error(`the deck server did not respond within ${READY_TIMEOUT / 1000}s`)
+}
+
+const MAX_BODY = 64 * 1024
+
+function readJson(req: IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    let body = ''
+    req.setEncoding('utf8')
+    req.on('data', (chunk: string) => {
+      body += chunk
+      if (body.length > MAX_BODY)
+        req.destroy(new Error('Request body too large'))
+    })
+    req.on('end', () => {
+      try {
+        resolve(body
+          ? JSON.parse(body)
+          : {})
+      }
+      catch {
+        reject(new Error('Invalid JSON body'))
+      }
+    })
+    req.on('error', reject)
+  })
 }
 
 function isSameOrigin(req: IncomingMessage) {

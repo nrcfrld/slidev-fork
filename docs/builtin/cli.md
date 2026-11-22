@@ -75,6 +75,18 @@ Options:
 - `--theme`, `-t` (`string`): override the theme of every deck
 - `--log` (`'error', 'warn', 'info', 'silent'`, default: `'warn'`): log level of the deck servers
 
+## `slidev workspace new <name> [root]` {#workspace-new}
+
+Create a deck in the workspace, as `decks/<name>/slides.md` with starter slides.
+
+- `<name>` (`string`): folder name of the deck, also its URL. Letters, digits, `-`, `_` and `.`.
+- `[root]` (`string`, default: `.`): path to the workspace folder.
+
+Options:
+
+- `--title` (`string`): title of the deck. Defaults to one made from the name
+- `--dir` (`string`, default: `decks`): folder with one sub-folder per deck
+
 ## `slidev workspace build [root]` {#workspace-build}
 
 Build every deck and the grid into one hostable site.
@@ -86,6 +98,7 @@ Options:
 - `--out`, `-o` (`string`, default: `dist`): output directory
 - `--base` (`string`, default: `/`): base of the site. Each deck is served at `<base><deck>/`
 - `--covers` (`boolean`, default: `true`): capture each deck's first slide as its cover (needs `playwright-chromium`)
+- `--concurrency` (`number`): decks built at the same time. Defaults to half the CPU cores, at most 4
 - `--dir`, `--theme`, `--download`, `--without-notes`, `--router-mode`: same as for [`slidev build`](#build), applied to every deck
 
 ## `slidev export [...entry]` {#export}

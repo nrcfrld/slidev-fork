@@ -5,6 +5,7 @@ import process from 'node:process'
 import { promisify } from 'node:util'
 import { slash } from '@antfu/utils'
 import { dirname, join, relative, resolve } from 'pathe'
+import { hideWakeLock } from '../workspace/covers'
 import { createSlidevProgress, importPlaywright } from './export'
 import { installVirtualClock } from './videoClock'
 
@@ -69,6 +70,7 @@ export async function exportVideo(options: VideoExportOptions) {
       deviceScaleFactor: 1,
     })
     await context.addInitScript(installVirtualClock)
+    await context.addInitScript(hideWakeLock)
     const page = await context.newPage()
     await page.emulateMedia({
       colorScheme: options.dark ? 'dark' : 'light',

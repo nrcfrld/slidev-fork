@@ -466,6 +466,34 @@ cli.command(
       },
     )
     .command(
+      'new <name> [root]',
+      'Create a deck in the workspace',
+      args => workspaceOptions(args)
+        .positional('name', {
+          type: 'string',
+          demandOption: true,
+          describe: 'folder name of the deck, also its URL',
+        })
+        .option('title', {
+          type: 'string',
+          describe: 'title of the deck. Defaults to one made from the name',
+        })
+        .strict()
+        .help(),
+      async ({ name, root, dir, title }) => {
+        const { createDeck, resolveWorkspace } = await import('./workspace')
+        try {
+          const deck = await createDeck(await resolveWorkspace(root, { dir }), name, { title })
+          console.log(`${green('  ✓')} Created ${bold(deck.title)} ${dim('in')} ${path.relative(process.cwd(), deck.entry)}`)
+          console.log(dim(`    Open it from the deck grid (slidev workspace), or run slidev ${path.relative(process.cwd(), deck.entry)}`))
+        }
+        catch (error) {
+          console.error(yellow(`  ${(error as Error).message}`))
+          process.exitCode = 1
+        }
+      },
+    )
+    .command(
       'build [root]',
       'Build every deck and the deck grid into one hostable site',
       args => exportOptions(workspaceOptions(args))
@@ -503,6 +531,10 @@ cli.command(
           default: false,
           type: 'boolean',
           describe: 'enable the inspect plugin for debugging',
+        })
+        .option('concurrency', {
+          type: 'number',
+          describe: 'decks built at the same time. Defaults to half the CPU cores, at most 4',
         })
         .strict()
         .help(),

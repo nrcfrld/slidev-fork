@@ -27,10 +27,15 @@ slidev workspace                    # grid on :3030, decks start on demand
 slidev workspace build              # dist/index.html + dist/<deck>/ + dist/covers/
 slidev workspace build --base /talks/
 slidev workspace build --covers=false   # title cards instead of screenshots
+slidev workspace build --concurrency 2  # decks built in parallel (default: half the cores, max 4)
+slidev workspace new q3-review --title "Q3 review"   # create decks/q3-review/slides.md
 ```
 
+The dev grid also has a **New deck** button, and takes covers when a deck's server starts or stops.
+Deep links (`/q3-review/4`) work on Netlify (`_redirects`) and GitHub Pages (root `404.html`).
+
 Covers need `playwright-chromium` and are cached in `.slidev/covers/` for the dev grid.
-Use `--router-mode hash` for hosts without SPA rewrites (GitHub Pages).
+Use `--router-mode hash` only for hosts other than Netlify and GitHub Pages without SPA rewrites.
 
 ## Config
 

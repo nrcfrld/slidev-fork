@@ -165,6 +165,47 @@ export async function readDeck(name: string, entry: string): Promise<WorkspaceDe
   }
 }
 
+const RE_NAME_SEPARATORS = /[-_.]+/g
+
+/**
+ * A readable title from a deck folder name, such as `Q3 review` from `q3-review`
+ */
+export function titleFromName(name: string) {
+  const words = name.replace(RE_NAME_SEPARATORS, ' ').trim()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/**
+ * Create a deck folder with a starter `slides.md`
+ */
+export async function createDeck(workspace: ResolvedWorkspace, name: string, options: { title?: string } = {}): Promise<WorkspaceDeck> {
+  if (!isValidDeckName(name))
+    throw new Error(`"${name}" can't be a deck name: use letters, digits, "-", "_" and "."`)
+  const folder = join(workspace.dir, name)
+  if (existsSync(folder))
+    throw new Error(`A deck folder named "${name}" already exists`)
+
+  const title = options.title?.trim() || titleFromName(name)
+  const entry = join(folder, DECK_ENTRY)
+  await fs.mkdir(folder, { recursive: true })
+  await fs.writeFile(entry, [
+    '---',
+    `title: ${JSON.stringify(title)}`,
+    'transition: fade',
+    '---',
+    '',
+    `# ${title}`,
+    '',
+    'Your first slide',
+    '',
+    '---',
+    '',
+    '# Next slide',
+    '',
+  ].join('\n'), 'utf-8')
+  return readDeck(name, entry)
+}
+
 export function sortDecks(decks: WorkspaceDeck[], order: string[] = []) {
   const rank = (d: WorkspaceDeck) => {
     const i = order.indexOf(d.name)

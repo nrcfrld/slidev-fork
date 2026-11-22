@@ -193,7 +193,51 @@ input[type=search] { width: min(260px, 100%); }
 .deck.running .stop { display: inline-block; }
 .error { margin: 8px 0 0; color: #ff9a8a; font-size: 0.9375rem; }
 .empty { color: var(--muted); }
+.new-deck {
+  height: 40px;
+  white-space: nowrap;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--tungsten);
+  color: #1d1521;
+  font-weight: 600;
+  cursor: pointer;
+}
+.new-deck:hover { filter: brightness(1.08); }
+dialog {
+  width: min(440px, calc(100vw - 32px));
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--raised);
+  color: var(--text);
+}
+dialog::backdrop { background: rgb(10 6 12 / 0.6); }
+dialog h2 { margin: 0 0 18px; font-size: 1.5rem; }
+dialog label { display: block; margin-bottom: 14px; color: var(--muted); font-size: 0.9375rem; }
+dialog input {
+  display: block;
+  width: 100%;
+  height: 40px;
+  margin-top: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+}
+dialog .hint { margin: 6px 0 0; font-size: 0.8125rem; }
+dialog .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+dialog .cancel {
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+}
 .empty-state { margin-top: 64px; max-width: 60ch; }
+.empty-state .new-deck { margin-top: 20px; }
 .empty-state h2 { margin: 0 0 8px; font-size: 1.5rem; }
 .empty-state p { margin: 0; color: var(--muted); }
 code { font-size: 0.9em; padding: 1px 6px; border-radius: 4px; background: var(--raised); color: var(--text); }
@@ -206,6 +250,37 @@ code { font-size: 0.9em; padding: 1px 6px; border-radius: 4px; background: var(-
 
 const SCRIPT = /* js */`
 (() => {
+  const dialog = document.getElementById('new-deck-dialog')
+  if (dialog) {
+    const form = dialog.querySelector('form')
+    const error = dialog.querySelector('.error')
+    for (const button of document.querySelectorAll('[data-new-deck]'))
+      button.addEventListener('click', () => dialog.showModal())
+    dialog.querySelector('.cancel').addEventListener('click', () => dialog.close())
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault()
+      error.hidden = true
+      const submit = form.querySelector('[type=submit]')
+      submit.disabled = true
+      submit.textContent = 'Creating…'
+      try {
+        const data = Object.fromEntries(new FormData(form))
+        const created = await fetch('/__workspace/api/create', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
+        const { name, error: message } = await created.json()
+        if (!created.ok) throw new Error(message)
+        submit.textContent = 'Opening…'
+        const started = await fetch('/__workspace/api/start/' + encodeURIComponent(name), { method: 'POST' })
+        const { url } = await started.json()
+        location.href = url || '/'
+      } catch (err) {
+        error.textContent = err.message
+        error.hidden = false
+        submit.disabled = false
+        submit.textContent = 'Create deck'
+      }
+    })
+  }
+
   const grid = document.getElementById('grid')
   if (!grid) return
   const decks = [...grid.children]
@@ -266,8 +341,24 @@ const SCRIPT = /* js */`
   }
   async function refresh() {
     try {
-      const { running } = await api('status')
-      for (const deck of decks) deck.classList.toggle('running', running.includes(deck.dataset.name))
+      const { running, covers } = await api('status')
+      for (const deck of decks) {
+        deck.classList.toggle('running', running.includes(deck.dataset.name))
+        // Show covers taken since the page loaded
+        const version = covers[deck.dataset.name]
+        const screen = deck.querySelector('.screen')
+        if (version && screen.dataset.cover !== String(version)) {
+          screen.dataset.cover = String(version)
+          let img = screen.querySelector(':scope > img')
+          if (!img) {
+            screen.querySelector('.title-card')?.remove()
+            img = document.createElement('img')
+            img.alt = ''
+            screen.prepend(img)
+          }
+          img.src = '/__workspace/covers/' + encodeURIComponent(deck.dataset.name) + '.png?v=' + version
+        }
+      }
     } catch {}
   }
   function showError(deck, message) {
@@ -306,6 +397,7 @@ const SCRIPT = /* js */`
   })
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && refresh())
   window.addEventListener('pageshow', refresh)
+  setInterval(() => document.visibilityState === 'visible' && refresh(), 5000)
   refresh()
 })()
 `
@@ -338,6 +430,9 @@ export function renderWorkspacePage({ workspace, mode, coverUrl, deckUrl }: Work
     </div>
     ${decks.length
       ? `<div class="tools">
+      ${mode === 'dev'
+        ? '<button class="new-deck" type="button" data-new-deck>New deck</button>'
+        : ''}
       <input type="search" id="search" placeholder="Find a deck" aria-label="Find a deck" autocomplete="off">
       <label class="sort">Sort by
         <select id="sort">
@@ -358,11 +453,33 @@ ${decks.map((deck, index) => renderDeck(deck, index, mode, coverUrl(deck), deckU
   <p class="empty" id="no-match" hidden>No deck matches your search.</p>`
     : `<section class="empty-state">
     <h2>No decks yet</h2>
-    <p>Create a folder in <code>${escapeHtml(relativeDir(workspace))}</code> with a <code>slides.md</code> file inside, for example <code>${escapeHtml(relativeDir(workspace))}/my-talk/slides.md</code>.${mode === 'dev'
-      ? ' Then reload this page.'
-      : ''}</p>
+    <p>${mode === 'dev'
+      ? `Create your first deck here, or add a folder with a <code>slides.md</code> file to <code>${escapeHtml(relativeDir(workspace))}</code>.`
+      : `Create a folder in <code>${escapeHtml(relativeDir(workspace))}</code> with a <code>slides.md</code> file inside, for example <code>${escapeHtml(relativeDir(workspace))}/my-talk/slides.md</code>.`}</p>
+    ${mode === 'dev'
+      ? '<button class="new-deck" type="button" data-new-deck>New deck</button>'
+      : ''}
   </section>`}
 </main>
+${mode === 'dev'
+  ? `<dialog id="new-deck-dialog" aria-labelledby="new-deck-title">
+  <form>
+    <h2 id="new-deck-title">New deck</h2>
+    <label>Folder name
+      <input name="name" required pattern="[A-Za-z0-9_\\-][A-Za-z0-9_.\\-]*" placeholder="q3-review" autocomplete="off">
+      <p class="hint">Also the deck's address. Letters, digits, "-", "_" and "."</p>
+    </label>
+    <label>Title
+      <input name="title" placeholder="Optional, for example Q3 review" autocomplete="off">
+    </label>
+    <p class="error" hidden></p>
+    <div class="actions">
+      <button class="cancel" type="button">Cancel</button>
+      <button class="new-deck" type="submit">Create deck</button>
+    </div>
+  </form>
+</dialog>`
+  : ''}
 <script>${SCRIPT}</script>
 </body>
 </html>

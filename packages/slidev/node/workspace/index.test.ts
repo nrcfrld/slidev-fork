@@ -2,7 +2,8 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import { join } from 'pathe'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { resolveWorkspace, sortDecks } from '.'
+import { createDeck, resolveWorkspace, sortDecks, titleFromName } from '.'
+import { renderNotFoundPage } from './build'
 import { escapeHtml, renderWorkspacePage } from './page'
 
 let root: string
@@ -136,13 +137,53 @@ describe('renderWorkspacePage', () => {
 
   it('explains how to add a deck when there are none', async () => {
     const workspace = await resolveWorkspace(root)
-    const html = renderWorkspacePage({
+    const render = (mode: 'dev' | 'build') => renderWorkspacePage({
       workspace,
-      mode: 'dev',
+      mode,
       coverUrl: () => undefined,
       deckUrl: () => '',
     })
-    expect(html).toContain('No decks yet')
-    expect(html).toContain('decks/my-talk/slides.md')
+    expect(render('build')).toContain('No decks yet')
+    expect(render('build')).toContain('decks/my-talk/slides.md')
+    // In dev, the page can create one
+    expect(render('dev')).toContain('data-new-deck')
+    expect(render('dev')).toContain('id="new-deck-dialog"')
+    expect(render('build')).not.toContain('id="new-deck-dialog"')
+  })
+})
+
+describe('createDeck', () => {
+  it('creates a deck with a starter slides.md', async () => {
+    const deck = await createDeck(await resolveWorkspace(root), 'q3-review')
+    expect(deck).toMatchObject({ name: 'q3-review', title: 'Q3 review', slides: 2 })
+    expect((await resolveWorkspace(root)).decks.map(d => d.name)).toEqual(['q3-review'])
+  })
+
+  it('uses the given title', async () => {
+    const deck = await createDeck(await resolveWorkspace(root), 'launch', { title: 'Launching: "Orbit"' })
+    expect(deck.title).toBe('Launching: "Orbit"')
+  })
+
+  it('refuses existing folders and invalid names', async () => {
+    const workspace = await resolveWorkspace(root)
+    await createDeck(workspace, 'taken')
+    await expect(createDeck(workspace, 'taken')).rejects.toThrow('already exists')
+    await expect(createDeck(workspace, 'has space')).rejects.toThrow('can\'t be a deck name')
+    await expect(createDeck(workspace, '../escape')).rejects.toThrow('can\'t be a deck name')
+  })
+
+  it('makes titles from names', () => {
+    expect(titleFromName('q3-review')).toBe('Q3 review')
+    expect(titleFromName('product_launch.v2')).toBe('Product launch v2')
+  })
+})
+
+describe('renderNotFoundPage', () => {
+  it('knows the decks and escapes them for the script', () => {
+    const html = renderNotFoundPage('/talks/', ['intro', 'a</script>'], 'Talks')
+    expect(html).toContain('const base = "/talks/"')
+    expect(html).toContain('"intro"')
+    expect(html).not.toContain('a</script>')
+    expect(html).toContain('href="/talks/"')
   })
 })
